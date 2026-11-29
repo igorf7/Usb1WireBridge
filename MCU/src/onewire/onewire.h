@@ -17,7 +17,7 @@
 void OW_InitBus(void);
 uint8_t OW_ReadByte(void);
 void OW_WriteByte(uint8_t dt);
-uint8_t OW_Reset(void);
+bool OW_Reset(void);
 bool OW_SearchRom(uint8_t *address);
 void OW_ClearSearchResult(void);
 #endif // __ONEWIRE_H

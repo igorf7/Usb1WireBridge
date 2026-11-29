@@ -415,8 +415,13 @@ void MainWindow::handleReceivedPacket()
                     else {
                         utemper = (rx_packet->data[1] << 8) | rx_packet->data[0];
                         sign = utemper & DS18B20_SIGN_MASK;
-                        if (sign != 0) utemper = (0xFFFF - utemper + 1);
-                        ftemper = (float)utemper * 0.0625f;
+                        if (sign != 0) {
+                            utemper = (0xFFFF - utemper + 1);
+                            ftemper = (float)utemper * 0.0625f * -1.0f;
+                        }
+                        else {
+                            ftemper = (float)utemper * 0.0625f;
+                        }
                         ui->textEdit->append("Temperature: " + QString::number(ftemper, 'f', 1) + " °C");
                         ui->textEdit->append("Alarm High: " + QString::number((qint8)rx_packet->data[2]));
                         ui->textEdit->append("Alarm Low: " + QString::number((qint8)rx_packet->data[3]));

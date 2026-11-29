@@ -47,7 +47,7 @@ void TaskSearchRom(void *prm)
 */
 void TaskBusReset(void *prm)
 {
-	response->data[0] = OW_Reset();
+	response->data[0] = OW_Reset() ? 0 : 1;
 	SendToHost(eOwBusReset, 1);
 }
 

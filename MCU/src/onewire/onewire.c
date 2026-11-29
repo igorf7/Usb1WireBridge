@@ -82,7 +82,7 @@ void OW_WriteByte(uint8_t data)
  \brief Performs the RESET function on the 1-Wire bus
  \retval operation status
  */
-uint8_t OW_Reset(void)
+bool OW_Reset(void)
 {
 	uint16_t status;
 	GPIOB->ODR &= ~GPIO_ODR_ODR11;
@@ -92,7 +92,7 @@ uint8_t OW_Reset(void)
 	status = GPIOB->IDR & GPIO_IDR_IDR11;
 	WaitMicrosec(500);
 	
-	return (status ? 1 : 0);
+	return (status ? false : true);
 }
 
 /*!
