@@ -29,7 +29,7 @@ linux:!android {
 
 macx {
     SOURCES += hid/src/mac/hid.c
-    DESTDIR = ../../Binary/mac
+    DESTDIR = ../../Binary/macOS
 }
 
 win32 {
@@ -44,7 +44,5 @@ FORMS += \
 qnx: target.path = /tmp/$${TARGET}/bin
 else: unix:!android: target.path = /opt/$${TARGET}/bin
 !isEmpty(target.path): INSTALLS += target
-
-DESTDIR = ../../Binary
 
 RESOURCES += res.qrc

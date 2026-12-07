@@ -4,9 +4,11 @@
  \brief  device task handler
 */
 #include "taskhandler.h"
+#include "main.h"
 
-static uint8_t txBuffer[64];
+static uint8_t txBuffer[wMaxPacketSize];
 static AppLayerPacket_t *response = (AppLayerPacket_t*)txBuffer;
+static bool searchActive = false;
 
 /*!
  \brief Sends an app-layer packet to the host
@@ -15,14 +17,18 @@ static AppLayerPacket_t *response = (AppLayerPacket_t*)txBuffer;
 */
 static void SendToHost(uint8_t opcode, uint16_t size)
 {
-	response->rep_id = eRepId_4;
-	size += sizeof(response->rep_id);
-	response->opcode = opcode;
-	size += sizeof(response->opcode);
-    response->data_size = size;
-	size += sizeof(response->data_size);
+	uint16_t packet_size;
 	
-	USB_SendToHost(txBuffer, size);
+	if (size > APP_PACKET_DATA_SIZE_MAX) {
+		size = APP_PACKET_DATA_SIZE_MAX;
+	}
+	
+	response->rep_id = eRepId_4;
+	response->opcode = opcode;
+	response->data_size = (uint8_t)size;
+	packet_size = APP_PACKET_HEADER_SIZE + size;
+	
+	USB_SendToHost(txBuffer, packet_size);
 }
 
 /*!
@@ -31,11 +37,20 @@ static void SendToHost(uint8_t opcode, uint16_t size)
 */
 void TaskSearchRom(void *prm)
 {
-	bool result = OW_SearchRom(response->data);
+	bool result;
+	
+	/* The first command of a new enumeration must restart the search state */
+	if (!searchActive) {
+		OW_ClearSearchResult();
+		searchActive = true;
+	}
+	
+	result = OW_SearchRom(response->data);
 	
 	if (!result) {
 		memset(response->data, 0, OW_ROM_SIZE);
 		OW_ClearSearchResult();
+		searchActive = false;
 	}
 	
 	SendToHost(eOwSearchRom, OW_ROM_SIZE);
@@ -47,6 +62,10 @@ void TaskSearchRom(void *prm)
 */
 void TaskBusReset(void *prm)
 {
+	/* A bus reset also aborts any search in progress */
+	searchActive = false;
+	OW_ClearSearchResult();
+	
 	response->data[0] = OW_Reset() ? 0 : 1;
 	SendToHost(eOwBusReset, 1);
 }
@@ -57,11 +76,23 @@ void TaskBusReset(void *prm)
 */
 void TaskBusWrite(void *prm)
 {
-	AppLayerPacket_t *tx_buff = (AppLayerPacket_t*)prm;
+	UsbPacket_t *packet = (UsbPacket_t*)prm;
+	AppLayerPacket_t *tx_buff = (AppLayerPacket_t*)packet->data;
+	uint8_t count = tx_buff->data_size;
 	
-	for (int i = 0; i < tx_buff->data_size; i++) {
+	if (packet->len < APP_PACKET_HEADER_SIZE ||
+	    count > APP_PACKET_DATA_SIZE_MAX ||
+	    (uint16_t)(APP_PACKET_HEADER_SIZE + count) > packet->len) {
+		USB_ReleasePacket(packet);
+		SendToHost(eOwBusWrite, 0);
+		return;
+	}
+	
+	for (uint8_t i = 0; i < count; i++) {
 		OW_WriteByte(tx_buff->data[i]);
 	}
+	
+	USB_ReleasePacket(packet);
 	SendToHost(eOwBusWrite, 0);
 }
 
@@ -71,11 +102,28 @@ void TaskBusWrite(void *prm)
 */
 void TaskBusRead(void *prm)
 {
-	AppLayerPacket_t *rx_buff = (AppLayerPacket_t*)prm;
-	uint16_t size = *((uint16_t*)rx_buff->data);
+	UsbPacket_t *packet = (UsbPacket_t*)prm;
+	AppLayerPacket_t *rx_buff = (AppLayerPacket_t*)packet->data;
+	uint16_t size;
+	
+	if (packet->len < APP_PACKET_HEADER_SIZE + sizeof(uint16_t) ||
+	    rx_buff->data_size < sizeof(uint16_t) ||
+	    rx_buff->data_size > APP_PACKET_DATA_SIZE_MAX ||
+	    (uint16_t)(APP_PACKET_HEADER_SIZE + rx_buff->data_size) > packet->len) {
+		USB_ReleasePacket(packet);
+		SendToHost(eOwBusRead, 0);
+		return;
+	}
+	
+	memcpy(&size, rx_buff->data, sizeof(size));
+	if (size > APP_PACKET_DATA_SIZE_MAX) {
+		size = APP_PACKET_DATA_SIZE_MAX;
+	}
 	
 	for (uint16_t i = 0; i < size; i++) {
 		response->data[i] = OW_ReadByte();
 	}
+	
+	USB_ReleasePacket(packet);
 	SendToHost(eOwBusRead, size);
 }

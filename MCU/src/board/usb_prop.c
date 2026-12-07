@@ -234,6 +234,18 @@ void HID_SetDeviceAddress (void)
 *******************************************************************************/
 void HID_Status_In(void)
 {
+    uint8_t isSetReport = (Request == SET_REPORT);
+    
+    /* Process_Status_IN is also called for unrelated control writes */
+    Request = 0;
+    
+    if (!isSetReport)
+    {
+        return;
+    }
+    
+    USB_SetRxDataLength((uint16_t)pInformation->Ctrl_Info.Usb_rOffset);
+    
     if (rxProp != NULL)
     {
         rxProp->rx_handler();

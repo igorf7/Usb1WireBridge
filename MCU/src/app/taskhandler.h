@@ -18,6 +18,17 @@
 
 #define SCRATCHPAD_SIZE	8U
 
+/* Application layer packet: report ID + opcode + payload size + payload */
+#define APP_PACKET_HEADER_SIZE      3U
+#define APP_PACKET_DATA_SIZE_MAX    (wMaxPacketSize - APP_PACKET_HEADER_SIZE)
+
+/* A received report copied out of the USB ISR-owned buffer */
+typedef struct
+{
+    uint16_t len;                   /* bytes copied from the USB report */
+    uint8_t data[wMaxPacketSize];   /* report ID, opcode, size, payload */
+} UsbPacket_t;
+
 /* Device Opcodes */
 typedef enum
 {

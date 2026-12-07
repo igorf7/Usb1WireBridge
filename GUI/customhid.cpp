@@ -27,6 +27,12 @@ void CustomHid::Connect()
 {
     struct hid_device_info *devs, *cur_dev;
 
+    /* hid_exit() is called on disconnect, so reinitialize before reconnecting */
+    if (hid_init() < 0) {
+        emit showStatusBar(tr("HID initialization error"), 3000);
+        return;
+    }
+
     /* Find devices with specified VID/PID */
     devs = hid_enumerate(VID, PID);
     cur_dev = devs;
@@ -34,21 +40,27 @@ void CustomHid::Connect()
     while (cur_dev)
     {
         /* Find USB device with a given product string */
-        if (QString::fromWCharArray(cur_dev->product_string) == ProductString)
+        if (cur_dev->product_string &&
+            QString::fromWCharArray(cur_dev->product_string) == ProductString)
         {
             break;
         }
         cur_dev = cur_dev->next;
     }
 
-    if (!cur_dev) return;
+    if (!cur_dev || !cur_dev->path) {
+        hid_free_enumeration(devs);
+        emit showStatusBar(tr("USB device not found"), 3000);
+        return;
+    }
 
-    /* Open found device */
+    /* Open found device before releasing the enumeration list */
     deviceHandle = hid_open_path(cur_dev->path);
-
+    hid_free_enumeration(devs);
 
     if (!deviceHandle) {
         hid_exit();
+        emit showStatusBar(tr("USB open error"), 3000);
         return;
     }
 
@@ -73,6 +85,9 @@ void CustomHid::Disconnect()
  */
 int CustomHid::Read(unsigned char *buff, size_t len)
 {
+    if (deviceHandle == nullptr) {
+        return -1;
+    }
     /* Read rx data */
     return hid_read(deviceHandle, buff, len);
 }
@@ -96,6 +111,9 @@ int CustomHid::getFeatureReport(unsigned char *buff, size_t len)
  */
 int CustomHid::Write(unsigned char *buff, size_t len)
 {
+    if (deviceHandle == nullptr) {
+        return -1;
+    }
     /* Send data to device */
     return hid_write(deviceHandle, buff, len);
 }

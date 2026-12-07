@@ -50,7 +50,7 @@ typedef struct
     quint8 rep_id;
     quint8 opcode;
     quint8 size;
-    quint8 data[60];
+    quint8 data[61];
 } TAppLayerPacket;
 
 #endif // USERTYPES_H

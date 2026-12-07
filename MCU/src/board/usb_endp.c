@@ -29,6 +29,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "usb_endp.h"
 #include "usb_desc.h"
+#include "usb_hw_config.h"
 #include "usb_istr.h"
 
 /* Private typedef -----------------------------------------------------------*/
@@ -60,8 +61,11 @@ void USB_SetHidEndp(HidEndp_t *endp)
 *******************************************************************************/
 void EP1_OUT_Callback(void)
 {
-    /* Read received data */
-    USB_SIL_Read(EP1_OUT, Receive_Buffer);
+    uint32_t len;
+    
+    /* Read received data and pass its real length to the handler */
+    len = USB_SIL_Read(EP1_OUT, Receive_Buffer);
+    USB_SetRxDataLength((uint16_t)len);
     
     if (pEndp != NULL)
     {

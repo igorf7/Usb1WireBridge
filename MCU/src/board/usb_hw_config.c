@@ -8,6 +8,7 @@ ErrorStatus HSEStartUpStatus;
 EXTI_InitTypeDef EXTI_InitStructure;
 __IO bool isPrevXferDone = true;
 static uint8_t txBuffer[wMaxPacketSize];
+static volatile uint16_t usbRxDataLength = 0;
 
 /*******************************************************************************
 * Function Name  : Set_System
@@ -71,19 +72,37 @@ bool USB_SendToHost(uint8_t *data, uint16_t size)
 {
     uint32_t timeout = 1500000;
     
+    if (size > wMaxPacketSize) {
+        return false;
+    }
+    
     memcpy(txBuffer, data, size);  // PDU
 	
     if (GetDeviceState() == CONFIGURED)
     {
         while (!isPrevXferDone) // Wait for the previous transaction to complete
         {
-            if (--timeout == 0) return false;
+            if (--timeout == 0) {
+                /* Do not block every later transfer after one timeout */
+                isPrevXferDone = true;
+                return false;
+            }
         }
         isPrevXferDone = false; // Notify upper layer that a transfer is ongoing
         USB_SIL_Write(EP1_IN, txBuffer, RPT4_COUNT+1); // Copy data in ENDP1 Tx Packet Memory Area
         SetEPTxValid(ENDP1);    // Enable endpoint for transmission
     }
     return true;
+}
+
+void USB_SetRxDataLength(uint16_t len)
+{
+    usbRxDataLength = len;
+}
+
+uint16_t USB_GetRxDataLength(void)
+{
+    return usbRxDataLength;
 }
 
 /*!

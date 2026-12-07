@@ -28,4 +28,7 @@ __STATIC_INLINE void InitWatchdog(void)
 void BackgroundTask(void);
 void USB_HandleRxData(void);
 void SysTick_Callback(void);
+
+/* Returns a copied USB packet back to the packet pool */
+void USB_ReleasePacket(void *packet);
 #endif  // __MAIN_H

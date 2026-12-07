@@ -37,6 +37,8 @@ void USB_Interrupts_Config(void);
 void Set_USBClock(void);
 void Set_System(void);
 bool USB_SendToHost(uint8_t *data, uint16_t size);
+void USB_SetRxDataLength(uint16_t len);
+uint16_t USB_GetRxDataLength(void);
 void GPIO_AINConfig(void);
 void Enter_LowPowerMode(void);
 void Leave_LowPowerMode(void);

@@ -43,11 +43,11 @@ static void OW_WriteBit(uint8_t w_bit)
  */
 void OW_InitBus(void)
 {
-	GPIO_DeInit(GPIOB);
+	/* Do not reset the whole port: PB2 is used by the LED */
 	RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);
+	GPIOB->CRH &= ~(GPIO_CRH_MODE11 | GPIO_CRH_CNF11);
 	GPIOB->CRH |= GPIO_CRH_MODE11;
 	GPIOB->CRH |= GPIO_CRH_CNF11_0;
-	GPIOB->CRH &= ~GPIO_CRH_CNF11_1;
 	
 	Tim2Init();
 }

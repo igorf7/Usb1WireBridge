@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include <QMessageBox>
+#include <cstring>
 
 /**
  * @brief MainWindow Class Constructor
@@ -122,6 +123,7 @@ void MainWindow::onConnectButtonClicked()
 void MainWindow::onUsbConnected()
 {
     isConnected = true;
+    heartbeatTimer.start();
     ui->connectPushButton->setIcon(QIcon(":/images/sw_on.png"));
     statusBar()->showMessage(tr("USB Connected"));
 
@@ -136,10 +138,20 @@ void MainWindow::onUsbConnected()
  */
 void MainWindow::onUsbDisconnected()
 {
+    if (usbPollingEvent != 0) {
+        killTimer(usbPollingEvent);
+        usbPollingEvent = 0;
+    }
+    if (owPollingEvent != 0) {
+        killTimer(owPollingEvent);
+        owPollingEvent = 0;
+    }
+
     ui->connectPushButton->setIcon(QIcon(":/images/sw_off.png"));
     isConnected = false;
     isUsbPollRunning = false;
     isOwPollRunning = false;
+    ui->startPollingButton->setText("Start");
     statusBar()->showMessage(tr("USB Disconnected"));
     selDevices.clear();
     owDeviceAddressList.clear();
@@ -154,6 +166,14 @@ void MainWindow::onUsbDisconnected()
 void MainWindow::onSearchButtonClicked()
 {
     if (!isConnected) return;
+
+    /* A new search invalidates the current device selection */
+    if (isOwPollRunning) {
+        this->onStartButtonClicked();
+    }
+
+    ui->startPollingButton->setEnabled(false);
+    ui->infoPushButton->setEnabled(false);
 
     isOwSearchDone = false;
     owDeviceAddressList.clear();
@@ -262,13 +282,26 @@ void MainWindow::timerEvent(QTimerEvent *event)
         }
     }
     else if (event->timerId() == usbPollingEvent) {
+        /* A queued timer event may arrive after Disconnect() killed the timer */
+        if (!isConnected || hidDevice == nullptr) {
+            return;
+        }
+
+        /* hid_read() may keep returning 0 on some platforms after unplug */
+        if (heartbeatTimer.hasExpired(HEARTBEAT_TIMEOUT_MS)) {
+            statusBar()->showMessage(tr("USB device not responding"));
+            hidDevice->Disconnect();
+            return;
+        }
+
         int len = hidDevice->Read(rxUsbBuffer, USB_BUFF_SIZE);
         if (len < 0) { // Lost connection
             statusBar()->showMessage(tr("USB Receive Error"));
+            hidDevice->Disconnect();
             return;
         }
         else if (len != 0) {
-            this->handleReceivedPacket();
+            this->handleReceivedPacket(len);
         }
     }
 }
@@ -283,24 +316,28 @@ void MainWindow::usbSend(TOpcode opcode, const QByteArray &tx_data)
 {
     if (!isConnected) return;
 
-    quint8 tx_size = 0;
+    const int header_size = 3;
+    int tx_size = tx_data.isNull() ? 0 : tx_data.size();
 
-    if (tx_data != nullptr) {
-        tx_size = (quint8)tx_data.size();
+    if (tx_size > (int)USB_BUFF_SIZE - header_size) {
+        statusBar()->showMessage(tr("USB Transmit Error: data too large"));
+        return;
     }
 
+    std::memset(txUsbBuffer, 0, USB_BUFF_SIZE);
     txUsbBuffer[0] = eRepId_3;
     txUsbBuffer[1] = opcode;
-    txUsbBuffer[2] = tx_size;
+    txUsbBuffer[2] = (quint8)tx_size;
 
-    for (auto i = 0; i < tx_size; i++) {
-        txUsbBuffer[i+3] = (quint8)tx_data.at(i);
+    for (int i = 0; i < tx_size; i++) {
+        txUsbBuffer[header_size + i] = (quint8)tx_data.at(i);
     }
 
     int len = hidDevice->Write(txUsbBuffer, USB_BUFF_SIZE);
 
     if (len < 0) { // Lost connection
         statusBar()->showMessage(tr("USB Transmit Error"));
+        hidDevice->Disconnect();
     }
 }
 
@@ -360,7 +397,7 @@ void MainWindow::owDataRead(quint16 read_data_len)
 /**
  * @brief MainWindow::handleReceivedPacket
  */
-void MainWindow::handleReceivedPacket()
+void MainWindow::handleReceivedPacket(int len)
 {
     TAppLayerPacket *rx_packet = (TAppLayerPacket*)rxUsbBuffer;
     quint64 dev_addr = 0;
@@ -368,6 +405,17 @@ void MainWindow::handleReceivedPacket()
     int dev_cnt = 0;
     quint16 utemper = 0, sign = 0;
     quint8 dev_family = 0;
+
+    /* A packet must contain at least report ID, opcode and payload size */
+    if (len < 3) {
+        return;
+    }
+
+    /* The payload length comes from the device - never trust it blindly */
+    if (static_cast<int>(rx_packet->size) > len - 3) {
+        statusBar()->showMessage(tr("USB Receive Error: invalid packet size"));
+        return;
+    }
 
     if (rx_packet->rep_id == eRepId_4)
     {
@@ -377,7 +425,10 @@ void MainWindow::handleReceivedPacket()
             break;
 
         case eOwSearchRom:
-            dev_addr = *((quint64*)rx_packet->data);
+            if (rx_packet->size < sizeof(dev_addr)) {
+                break;
+            }
+            std::memcpy(&dev_addr, rx_packet->data, sizeof(dev_addr));
             if (dev_addr != 0) {
                 owDeviceAddressList.append(dev_addr);
                 this->usbSend(eOwSearchRom, nullptr);
@@ -401,6 +452,10 @@ void MainWindow::handleReceivedPacket()
             break;
 
         case eOwBusRead:
+            /* Ignore a response left over from a search or a stopped poll */
+            if (!isOwPollRunning) {
+                break;
+            }
             dev_family = OneWire::getFamily(ui->deviceComboBox->currentText());
             ui->textEdit->append("Packet " + QString::number(++rxCounter));
             ui->textEdit->append("Device " + QString::number(owDevIndex + 1));
@@ -409,6 +464,10 @@ void MainWindow::handleReceivedPacket()
 
             switch (dev_family) {
                 case 0x28: // DS18B20
+                    if (rx_packet->size < 9) {
+                        statusBar()->showMessage(tr("!!! Invalid sensor data size !!!"));
+                        break;
+                    }
                     if (rx_packet->data[8] != OneWire::calcCrc8(rx_packet->data, 8)) {
                         statusBar()->showMessage(tr("!!! CRC8 Error !!!"));
                     }
@@ -448,6 +507,7 @@ void MainWindow::handleReceivedPacket()
             break;
 
         case eUsbHeartbeat:
+            heartbeatTimer.restart();
             break;
 
         default:

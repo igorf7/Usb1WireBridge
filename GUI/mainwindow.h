@@ -10,6 +10,7 @@
 #include <QSpinBox>
 #include <QCheckBox>
 #include <QMap>
+#include <QElapsedTimer>
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -47,10 +48,14 @@ private slots:
 private:
     Ui::MainWindow *ui;
 
-    static const size_t USB_BUFF_SIZE = 65;
+    /* Report ID (1 byte) + report data (63 bytes, RPT3_COUNT = 0x3F) */
+    static const size_t USB_BUFF_SIZE = 64;
     static const int USB_POLLING_PERIOD = 10;
+    /* Firmware sends a heartbeat every 300 ms; allow five missed packets */
+    static const int HEARTBEAT_TIMEOUT_MS = 1500;
 
     CustomHid *hidDevice = nullptr;
+    QElapsedTimer heartbeatTimer;
     QList<quint64> owDeviceAddressList;
     QHash<quint64, int> selDevices;
 
@@ -72,7 +77,7 @@ private:
     void startPolling();
     void owDataRead(quint16 read_data_len);
     void usbSend(TOpcode opcode, const QByteArray &tx_data);
-    void handleReceivedPacket();
+    void handleReceivedPacket(int len);
     void initDeviceComboBox();
 };
 #endif // MAINWINDOW_H
